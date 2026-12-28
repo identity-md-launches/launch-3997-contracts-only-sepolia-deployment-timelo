@@ -313,6 +313,32 @@ contract TimeLockMerkleDropH07AdversarialTest is DropFixture {
         _assertClaimed(other, index, bob, tree[pick], EXPIRES_AT - 1);
     }
 
+    /// @dev `claim` refuses an empty proof, so one element is the shortest that must still work: both
+    /// leaves of a two-leaf tree, and the lone last leaf of a three-leaf tree.
+    function test_ClaimWorksWithAOneElementProof() public {
+        bytes32[] memory two = new bytes32[](2);
+        bytes32[] memory three = new bytes32[](3);
+        for (uint256 i; i < 3; ++i) {
+            if (i < 2) two[i] = leaves[i];
+            three[i] = leaves[i];
+        }
+        TimeLockMerkleDropH07 pair = _dropWithRoot(MerkleTreeLib.root(two));
+        TimeLockMerkleDropH07 odd = _dropWithRoot(MerkleTreeLib.root(three));
+        vm.warp(UNLOCK_AT);
+
+        _claimWithOneElement(pair, 0, leaves[0], leaves[1]);
+        _claimWithOneElement(pair, 1, leaves[1], leaves[0]);
+        _claimWithOneElement(odd, 2, leaves[2], MerkleTreeLib.hashPair(leaves[0], leaves[1]));
+    }
+
+    function _claimWithOneElement(TimeLockMerkleDropH07 target, uint256 index, bytes32 leaf, bytes32 sibling) internal {
+        bytes32[] memory proof = new bytes32[](1);
+        proof[0] = sibling;
+        vm.prank(alice);
+        target.claim(index, leaf, proof);
+        _assertClaimed(target, index, alice, leaf, UNLOCK_AT);
+    }
+
     /// @dev Far deeper than any real tree, so no proof length is refused or cut short.
     function test_ClaimWorksWithAVeryDeepProof() public {
         bytes32[] memory proof = new bytes32[](300);

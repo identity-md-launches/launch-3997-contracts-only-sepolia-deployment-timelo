@@ -63,6 +63,7 @@ contract CustodyHandler is Test {
     uint256 public paidSweeps;
     uint256 public refusedSweeps;
     uint256 public refusedClaims;
+    uint256 public refusedRootClaims;
     string public violation;
 
     constructor(TimeLockMerkleDropH07 drop_, address owner_, bytes32[] memory leaves_) {
@@ -131,6 +132,23 @@ contract CustodyHandler is Test {
         }
     }
 
+    /// @dev The root is public and verifies as its own leaf with an empty proof. It must never take an
+    /// index, whatever came before.
+    function claimWithRoot(uint256 actorSeed, uint256 indexSeed) external {
+        uint256 index = indices[indexSeed % indices.length];
+
+        bytes4 expected = TimeLockMerkleDropH07.InvalidProof.selector;
+        if (block.timestamp < UNLOCK_AT) expected = TimeLockMerkleDropH07.NotYetUnlocked.selector;
+        else if (block.timestamp >= EXPIRES_AT) expected = TimeLockMerkleDropH07.DropExpired.selector;
+        else if (recordDigest[index] != 0) expected = TimeLockMerkleDropH07.AlreadyClaimed.selector;
+
+        bytes memory data = abi.encodeCall(DROP.claim, (index, MerkleTreeLib.root(leaves), new bytes32[](0)));
+        vm.prank(actors[actorSeed % actors.length]);
+        (bool ok, bytes memory reason) = address(DROP).call(data);
+        _judge("claimWithRoot", ok, reason, expected);
+        if (!ok) ++refusedRootClaims;
+    }
+
     function deposit(uint256 actorSeed, uint256 amount, bool forced) external {
         amount = bound(amount, 0, 1_000_000 ether);
         if (forced) {
@@ -184,11 +202,12 @@ contract TimeLockMerkleDropH07CustodyInvariantTest is DropFixture {
         handler = new CustodyHandler(testDrop, LAUNCH_OWNER, leaves);
         vm.warp(UNLOCK_AT - 1 hours);
 
-        bytes4[] memory selectors = new bytes4[](4);
+        bytes4[] memory selectors = new bytes4[](5);
         selectors[0] = handler.warp.selector;
         selectors[1] = handler.claim.selector;
         selectors[2] = handler.deposit.selector;
         selectors[3] = handler.sweep.selector;
+        selectors[4] = handler.claimWithRoot.selector;
         targetSelector(FuzzSelector({addr: address(handler), selectors: selectors}));
         targetContract(address(handler));
     }
@@ -255,6 +274,9 @@ contract TimeLockMerkleDropH07CustodyInvariantTest is DropFixture {
         handler.claim(0, 0, 0, false);
         handler.claim(1, 0, 1, false); // duplicate
         handler.claim(1, 11, 1, true); // invalid
+        handler.claimWithRoot(1, 11); // the root is not a leaf
+        handler.claimWithRoot(1, 0); // nor on an index already taken
+        assertEq(handler.refusedRootClaims(), 2);
         handler.claim(1, 11, 1, false);
         assertEq(handler.claims(), 2);
         assertEq(handler.refusedClaims(), 3);
