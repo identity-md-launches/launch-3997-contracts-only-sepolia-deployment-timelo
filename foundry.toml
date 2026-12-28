@@ -1,0 +1,29 @@
+[profile.default]
+src = "src"
+test = "test"
+out = "out"
+cache_path = "cache"
+libs = ["lib"]
+remappings = [
+    "forge-std/=lib/forge-std/src/",
+    "@openzeppelin/contracts/=lib/openzeppelin-contracts/contracts/",
+]
+
+# Pinned compiler. The sources are `pragma solidity ^0.8.24` and also build with exactly 0.8.24
+# (`forge build --use 0.8.24`); 0.8.26 is pinned because the launch's protected tests require it.
+solc = "0.8.26"
+evm_version = "cancun"
+optimizer = true
+optimizer_runs = 200
+via_ir = false
+
+# The launch compares deployed bytes without the metadata hash.
+bytecode_hash = "none"
+
+[fuzz]
+runs = 512
+
+[invariant]
+runs = 48
+depth = 96
+fail_on_revert = false
