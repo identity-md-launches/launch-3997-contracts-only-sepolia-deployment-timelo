@@ -1,7 +1,11 @@
 # Vendored dependencies
 
 These are ordinary files copied from the upstream releases below, so the project builds with no
-network and no git submodule. Nothing in them has been edited.
+network and no git submodule. No code in them has been edited. One file differs from upstream in
+whitespace only: `openzeppelin-contracts/contracts/utils/cryptography/MerkleProof.sol` was re-wrapped
+by `forge fmt` in the multiproof function signatures and two ternaries (code the drop never calls);
+with all whitespace removed it is identical to the v5.4.0 file. `ReentrancyGuard.sol` and `Hashes.sol`
+are byte-identical to upstream.
 
 | Directory | Upstream | Release | Commit | Licence |
 | --- | --- | --- | --- | --- |

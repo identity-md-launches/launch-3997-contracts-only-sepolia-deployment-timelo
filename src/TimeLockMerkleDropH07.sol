@@ -21,9 +21,10 @@ import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol
 ///
 /// SECURITY NOTE, by design of the requested interface: the leaf is an opaque `bytes32` supplied by the
 /// caller and checked with `MerkleProof.verify(proof, MERKLE_ROOT, leaf)`. The contract does NOT bind the
-/// leaf to `index` or to `msg.sender`, and it cannot tell a real leaf from an inner node of the tree or
-/// from the root itself (`verify([], MERKLE_ROOT, MERKLE_ROOT)` is true). Anything that gives a claim
-/// meaning off chain must check the recorded leaf against the published tree. See the README.
+/// leaf to `index` or to `msg.sender`, and it cannot tell a real leaf from an inner node of the tree.
+/// `claim` refuses an empty proof, so the public root itself cannot be presented as a leaf
+/// (`verifyLeaf(MERKLE_ROOT, [])` stays true, as `MerkleProof.verify` defines it). Anything that gives a
+/// claim meaning off chain must check the recorded leaf against the published tree. See the README.
 contract TimeLockMerkleDropH07 is ReentrancyGuard {
     /*//////////////////////////////////////////////////////////////
                                 CONSTANTS
@@ -84,7 +85,7 @@ contract TimeLockMerkleDropH07 is ReentrancyGuard {
     error DropExpired();
     /// @notice The index has already been claimed.
     error AlreadyClaimed();
-    /// @notice `MerkleProof.verify(proof, MERKLE_ROOT, leaf)` is false.
+    /// @notice `proof` is empty, or `MerkleProof.verify(proof, MERKLE_ROOT, leaf)` is false.
     error InvalidProof();
     /// @notice The caller is not `OWNER`.
     error NotOwner();
@@ -113,7 +114,10 @@ contract TimeLockMerkleDropH07 is ReentrancyGuard {
         uint256 mask = 1 << (index & 0xff);
         uint256 word = _claimedBitMap[wordIndex];
         if (word & mask != 0) revert AlreadyClaimed();
-        if (!MerkleProof.verify(proof, MERKLE_ROOT, leaf)) revert InvalidProof();
+        // An empty proof verifies exactly when `leaf == MERKLE_ROOT`, and the root is public, so it would
+        // let any account claim any index while knowing no leaf. It is refused: a genuine leaf of a tree
+        // with two or more leaves always has a non-empty proof.
+        if (proof.length == 0 || !MerkleProof.verify(proof, MERKLE_ROOT, leaf)) revert InvalidProof();
 
         // In the window `block.timestamp < EXPIRES_AT < 2**64`, so the cast cannot truncate.
         uint64 claimedAt = uint64(block.timestamp);

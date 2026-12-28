@@ -134,19 +134,31 @@ the `test_Limitation_*` tests so nobody mistakes a claim record for more than it
 1. **A leaf is not bound to an index or to a caller.** The contract cannot know how the requester's
    leaves are encoded, so it cannot check that `leaf` belongs to `index` or to `msg.sender`. Any
    account holding one valid `(leaf, proof)` can claim any unclaimed index with it, and can reuse it
-   for as many indices as it likes.
+   for as many indices as it likes. Sorted-pair hashing is commutative, so a holder's proof also
+   reveals a sibling leaf with a valid proof.
 2. **Proofs are public once used.** A pending `claim` reveals its leaf and proof, so someone else can
-   submit the same proof first and take that index (front-running), or reuse it elsewhere.
-3. **Inner nodes and the root verify as leaves.** `MerkleProof.verify` accepts any node of the tree
-   with the matching shorter proof, and it accepts `MERKLE_ROOT` itself with an empty proof. The root
-   is public, so anyone can record a claim for any index during the window without knowing a leaf.
+   submit the same proof first and take that index (front-running), or reuse it elsewhere. The
+   displaced holder can still record the same leaf at another unclaimed index.
+3. **Inner nodes verify as leaves.** `MerkleProof.verify` accepts any inner node of the tree with the
+   matching shorter proof, once a proof that passes through it is public.
 
-Because a claim transfers nothing, the consequence is limited to the contents of the claim records
-and `DropClaimed` events. **Whatever gives a claim meaning off chain must not treat "index is
-claimed" as proof of entitlement.** It must check that the recorded `leaf` is a genuine leaf of the
-published tree and that it belongs to that `index` and `claimant`, and ignore records that are not.
-Hardening this on chain needs the leaf encoding, for example recomputing the leaf from
-`(index, msg.sender)` inside `claim`; that would be a change to the requested interface.
+The root itself is **not** accepted: `claim` reverts `InvalidProof` on an empty proof, so the public
+`MERKLE_ROOT` cannot be presented as its own leaf to occupy indices without knowing anything about
+the tree (`verifyLeaf(MERKLE_ROOT, [])` still returns true, because it is exactly
+`MerkleProof.verify`). **Assumption: the production tree has at least two leaves.** In a one-leaf
+tree the only leaf is the root and its proof is empty, so that claim would be refused; the contract
+is immutable, so the requester must confirm the leaf count before launch.
+
+Because a claim transfers nothing, the consequence of 1-3 is limited to the contents of the claim
+records and `DropClaimed` events. **An index can be taken by anyone holding any valid leaf, so
+consumers must key on the validated leaf, never on the index, and must not treat "index is claimed"
+as proof of entitlement.** They must check that the recorded `leaf` is a genuine leaf of the
+published tree (not an inner node) and that, under the requester's encoding, it belongs to that
+`index` and `claimant`, and ignore records that are not.
+Closing 1-3 on chain needs the leaf encoding of the fixed root, which the brief does not give: for
+example recomputing the leaf from `(index, msg.sender)` inside `claim` and reverting `InvalidProof`
+when it differs. That is the requester's decision; if the leaves are bearer values by design,
+front-running cannot be closed inside this interface and should be accepted explicitly.
 
 ## After launch
 
@@ -170,7 +182,7 @@ forge test
 forge fmt --check
 ```
 
-68 tests in five suites, all independent of environment variables, test order and caller address.
+70 tests in five suites, all independent of environment variables, test order and caller address.
 
 | File | Covers |
 | --- | --- |
@@ -186,8 +198,8 @@ The leaves behind the production root are the requester's and are not in this re
 genuine multi-leaf proof against it can be built here. The tests use two instances:
 
 - `drop` is the contract exactly as deployed. Against the production root it is tested for time
-  gating, rejection of foreign proofs, and one end-to-end claim using the only input known to verify
-  (the root as its own leaf, limitation 3).
+  gating, rejection of foreign proofs, and refusal of the root presented as its own leaf with an
+  empty proof at every point of the window.
 - `testDrop` is the **same deployed runtime bytecode** with the 32-byte root constant overwritten
   (`vm.etch`) by the root of an 11-leaf tree built in the test. A test checks byte by byte that
   nothing else differs. Valid, duplicate and tampered claims run against this instance.

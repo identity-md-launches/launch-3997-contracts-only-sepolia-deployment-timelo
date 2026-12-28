@@ -415,35 +415,52 @@ contract TimeLockMerkleDropH07Test is DropFixture {
         _assertClaimed(testDrop, 42, stranger, innerNode, UNLOCK_AT);
     }
 
-    /// @dev The root itself with an empty proof is the one input known to verify against the
-    /// production root without the requester's leaves, so it also serves as the end-to-end check of
-    /// the unpatched contract at both ends of the window.
-    function test_Limitation_ProductionRootVerifiesAsItsOwnLeafAcrossTheWindow() public {
+    /// @dev The root is public and verifies as its own leaf with an empty proof. `verifyLeaf` reports
+    /// that (it is `MerkleProof.verify`), but `claim` refuses an empty proof at every point of the
+    /// window, so nobody can occupy an index without knowing a leaf.
+    function test_ProductionRootWithEmptyProofCannotClaimAcrossTheWindow() public {
         assertTrue(drop.verifyLeaf(PRODUCTION_ROOT, _noProof()));
 
         vm.warp(UNLOCK_AT - 1);
         vm.expectRevert(TimeLockMerkleDropH07.NotYetUnlocked.selector);
         drop.claim(0, PRODUCTION_ROOT, _noProof());
 
-        vm.warp(UNLOCK_AT);
-        vm.expectEmit(address(drop));
-        emit TimeLockMerkleDropH07.DropClaimed(DROP_HOUR, 0, alice, PRODUCTION_ROOT, uint64(UNLOCK_AT));
-        vm.prank(alice);
-        drop.claim(0, PRODUCTION_ROOT, _noProof());
-        _assertClaimed(drop, 0, alice, PRODUCTION_ROOT, UNLOCK_AT);
-
-        vm.expectRevert(TimeLockMerkleDropH07.AlreadyClaimed.selector);
-        vm.prank(bob);
-        drop.claim(0, PRODUCTION_ROOT, _noProof());
-
-        vm.warp(EXPIRES_AT - 1);
-        vm.prank(bob);
-        drop.claim(1, PRODUCTION_ROOT, _noProof());
-        _assertClaimed(drop, 1, bob, PRODUCTION_ROOT, EXPIRES_AT - 1);
+        uint256[4] memory times = [UNLOCK_AT, UNLOCK_AT + 1, UNLOCK_AT + 43_200, EXPIRES_AT - 1];
+        uint256[4] memory indices = [uint256(0), 7, 256, type(uint256).max];
+        for (uint256 i; i < times.length; ++i) {
+            vm.warp(times[i]);
+            vm.expectRevert(TimeLockMerkleDropH07.InvalidProof.selector);
+            vm.prank(alice);
+            drop.claim(indices[i], PRODUCTION_ROOT, _noProof());
+            _assertUnclaimed(drop, indices[i]);
+        }
 
         vm.warp(EXPIRES_AT);
         vm.expectRevert(TimeLockMerkleDropH07.DropExpired.selector);
         drop.claim(2, PRODUCTION_ROOT, _noProof());
         _assertUnclaimed(drop, 2);
+    }
+
+    function test_TestRootWithEmptyProofCannotClaimAndTheHolderStillCan() public {
+        vm.warp(UNLOCK_AT);
+        assertTrue(testDrop.verifyLeaf(testRoot, _noProof()));
+        vm.expectRevert(TimeLockMerkleDropH07.InvalidProof.selector);
+        vm.prank(stranger);
+        testDrop.claim(0, testRoot, _noProof());
+        _assertUnclaimed(testDrop, 0);
+
+        vm.prank(recipientFor(0));
+        testDrop.claim(0, leaves[0], proofFor(0));
+        _assertClaimed(testDrop, 0, recipientFor(0), leaves[0], UNLOCK_AT);
+    }
+
+    function testFuzz_EmptyProofIsAlwaysRefused(bytes32 leaf, uint256 index, address caller, uint256 offset) public {
+        vm.warp(UNLOCK_AT + bound(offset, 0, EXPIRES_AT - UNLOCK_AT - 1));
+        vm.expectRevert(TimeLockMerkleDropH07.InvalidProof.selector);
+        vm.prank(caller);
+        drop.claim(index, leaf, _noProof());
+        vm.expectRevert(TimeLockMerkleDropH07.InvalidProof.selector);
+        vm.prank(caller);
+        testDrop.claim(index, leaf, _noProof());
     }
 }
