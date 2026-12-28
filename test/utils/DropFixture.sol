@@ -97,7 +97,7 @@ abstract contract DropFixture is Test {
     }
 
     /// @dev Overwrites every PUSH32 operand equal to `from` in `target`'s runtime code with `to`.
-    function _replaceRoot(address target, bytes32 from, bytes32 to) private returns (uint256 replaced) {
+    function _replaceRoot(address target, bytes32 from, bytes32 to) internal returns (uint256 replaced) {
         bytes memory code = target.code;
         uint256 length = code.length;
         for (uint256 i = 1; i + 32 <= length; ++i) {
